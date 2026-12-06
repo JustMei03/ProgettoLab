@@ -1,8 +1,7 @@
 fastapi>=0.110
-uvifastapi
-uvicorn
+uvicorn[standard]>=0.29
 python-multipart
 pypdf
 pandas
 scikit-learn
-joblibcorn[standard]>=0.29
+joblib
