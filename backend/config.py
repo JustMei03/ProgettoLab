@@ -20,6 +20,8 @@ FRONTEND_DIR = PROGETTO_DIR / "frontend"
 # https://huggingface.co/aequa-tech/irony-it  (licenza Apache 2.0)
 NOME_MODELLO = "aequa-tech/irony-it"
 NOME_TOKENIZER = "m-polignano-uniba/bert_uncased_L-12_H-768_A-12_italian_alb3rt0"
+# dove finisce il modello scaricato (non va su git: pesa circa 750 MB)
+CARTELLA_MODELLO = BACKEND_DIR / "modello_bert"
 MAX_TOKEN = 128  # i testi più lunghi vengono tagliati (una frase ci sta comodamente)
 
 # --- Soglia ---

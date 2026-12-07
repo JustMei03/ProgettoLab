@@ -5,7 +5,8 @@ import threading
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from config import MAX_TOKEN, NOME_MODELLO, NOME_TOKENIZER, NUM_PAROLE_SPIA, SOGLIA, USA_CONTESTO
+from config import CARTELLA_MODELLO, MAX_TOKEN, NUM_PAROLE_SPIA, SOGLIA, USA_CONTESTO
+from modello.scarica import scarica_modello
 
 # parole troppo comuni per essere "spia" di qualcosa
 STOPWORDS = {
@@ -28,17 +29,17 @@ _lucchetto = threading.Lock()  # se arrivano due richieste insieme, carica una v
 def carica_modello():
     """Scarica (solo la prima volta, ~750 MB) e carica il modello.
 
-    I file finiscono nella cache di Hugging Face, quindi dalla seconda volta
-    in poi il caricamento è quasi immediato.
+    I file finiscono in backend/modello_bert/, quindi dalla seconda volta
+    in poi si carica da lì in pochi secondi, anche senza internet.
     """
     global _tokenizer, _modello, _errore
     with _lucchetto:
         if _modello is not None:
             return
         try:
-            # il modello di aequa-tech non ha il suo tokenizer, usa quello di AlBERTo
-            _tokenizer = AutoTokenizer.from_pretrained(NOME_TOKENIZER)
-            _modello = AutoModelForSequenceClassification.from_pretrained(NOME_MODELLO)
+            scarica_modello()  # se c'è già non fa niente
+            _tokenizer = AutoTokenizer.from_pretrained(CARTELLA_MODELLO)
+            _modello = AutoModelForSequenceClassification.from_pretrained(CARTELLA_MODELLO)
             _modello.eval()  # lo usiamo e basta, niente addestramento
             _errore = None
         except Exception as e:

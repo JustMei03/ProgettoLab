@@ -22,7 +22,9 @@ ProgettoLab/
 │   │   ├── chat.py          # POST /api/chat
 │   │   └── pdf.py           # POST /api/pdf
 │   ├── modello/
+│   │   ├── scarica.py       # scarica il modello in modello_bert/ (la prima volta)
 │   │   └── calculator.py    # carica il modello, percentuale di sarcasmo e parole spia
+│   ├── modello_bert/        # il modello scaricato (~750 MB, non su git)
 │   ├── analisi/
 │   │   ├── frasi.py         # divisione del testo in frasi
 │   │   ├── pdf.py           # estrazione del testo dai PDF
@@ -62,9 +64,16 @@ Su Windows, attiva l'ambiente con:
 .venv\Scripts\Activate.ps1
 ```
 
-La prima volta che avviate il server il modello viene scaricato (circa
-750 MB, serve internet) e salvato nella cache di Hugging Face; dalle volte
-dopo si carica in pochi secondi. Finché non è pronto, `/health` risponde
+La prima volta che avviate il server il modello viene scaricato da solo in
+`backend/modello_bert/` (circa 750 MB, serve internet); dalle volte dopo si
+carica da lì in pochi secondi, anche offline. Se volete scaricarlo prima,
+per esempio a casa prima dell'esame:
+
+```bash
+python backend/modello/scarica.py
+```
+
+Il modello non è su git perché GitHub non accetta file così grandi. Finché non è pronto, `/health` risponde
 `"modello": "in caricamento"` e la chat risponde con un errore 503.
 
 Lascia il backend in esecuzione e apri http://localhost:8000 nel browser.
