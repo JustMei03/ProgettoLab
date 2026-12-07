@@ -1,9 +1,11 @@
-"""Carica il modello salvato in memoria, calcola la percentuale per ogni frase ed estrae le "parole spia" che hanno attivato il sarcasmo."""
+"""Carica il modello già pronto, calcola la percentuale per ogni frase ed estrae le "parole spia" che hanno attivato il sarcasmo."""
 
-import joblib
+import threading
 
-from config import MODEL_PATH, NUM_PAROLE_SPIA, SOGLIA_DEFAULT, USA_CONTESTO
-from modello.pulizia import pulisci_testo
+import torch
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+from config import MAX_TOKEN, NOME_MODELLO, NOME_TOKENIZER, NUM_PAROLE_SPIA, SOGLIA, USA_CONTESTO
 
 # parole troppo comuni per essere "spia" di qualcosa
 STOPWORDS = {
@@ -11,101 +13,120 @@ STOPWORDS = {
     "in", "con", "su", "per", "tra", "fra", "e", "o", "ma", "che", "chi",
     "del", "dello", "della", "dei", "degli", "delle", "al", "allo", "alla",
     "ai", "agli", "alle", "dal", "dalla", "dai", "nel", "nella", "nei",
-    "sul", "sulla", "sui", "è", "c", "l", "d", "un", "si", "ci", "mi", "ti",
-    "vi", "ne", "se", "non", "ho", "ha", "hanno", "sono", "questo", "questa",
-    "url", "menzione",
+    "sul", "sulla", "sui", "è", "si", "ci", "mi", "ti", "vi", "ne", "se",
+    "non", "ho", "ha", "hanno", "sono", "questo", "questa", "io", "tu",
 }
 
 # il modello lo carichiamo una volta sola e poi lo teniamo qui,
-# altrimenti a ogni messaggio dovremmo rileggere il file da disco
+# altrimenti a ogni messaggio dovremmo rileggerlo da disco
+_tokenizer = None
 _modello = None
+_errore = None
+_lucchetto = threading.Lock()  # se arrivano due richieste insieme, carica una volta sola
 
 
 def carica_modello():
-    global _modello
-    if _modello is None:
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(
-                "Modello non trovato. Prima addestralo con: python backend/addestra.py"
-            )
-        salvato = joblib.load(MODEL_PATH)
-        # la versione vecchia di train.py salvava solo la pipeline
-        if not isinstance(salvato, dict):
-            salvato = {"pipeline": salvato, "soglia": SOGLIA_DEFAULT}
-        _modello = salvato
-    return _modello
+    """Scarica (solo la prima volta, ~750 MB) e carica il modello.
+
+    I file finiscono nella cache di Hugging Face, quindi dalla seconda volta
+    in poi il caricamento è quasi immediato.
+    """
+    global _tokenizer, _modello, _errore
+    with _lucchetto:
+        if _modello is not None:
+            return
+        try:
+            # il modello di aequa-tech non ha il suo tokenizer, usa quello di AlBERTo
+            _tokenizer = AutoTokenizer.from_pretrained(NOME_TOKENIZER)
+            _modello = AutoModelForSequenceClassification.from_pretrained(NOME_MODELLO)
+            _modello.eval()  # lo usiamo e basta, niente addestramento
+            _errore = None
+        except Exception as e:
+            # di solito è la connessione: lo segnaliamo e il server resta su
+            _errore = f"Non riesco a caricare il modello ({type(e).__name__}). Serve internet la prima volta."
+            raise
 
 
-def modello_pronto():
-    try:
-        carica_modello()
-        return True
-    except FileNotFoundError:
-        return False
+def stato_modello():
+    """'pronto', 'errore' oppure 'in caricamento'."""
+    if _modello is not None:
+        return "pronto"
+    return "errore" if _errore else "in caricamento"
+
+
+def errore_modello():
+    return _errore
 
 
 def soglia():
-    """La soglia in percentuale (es. 52.0) sopra cui una frase è sarcastica."""
-    return carica_modello().get("soglia", SOGLIA_DEFAULT)
+    """La soglia in percentuale sopra cui una frase è sarcastica."""
+    return SOGLIA
+
+
+def _probabilita(testi):
+    """Probabilità (da 0 a 1) per una lista di testi, tutti insieme."""
+    carica_modello()
+    entrate = _tokenizer(testi, padding=True, truncation=True,
+                         max_length=MAX_TOKEN, return_tensors="pt")
+    with torch.no_grad():  # non serve calcolare i gradienti, risparmia memoria
+        logits = _modello(**entrate).logits
+    # il modello dà due numeri per frase: [non ironico, ironico].
+    # softmax li trasforma in probabilità, a noi serve la seconda
+    return torch.softmax(logits, dim=-1)[:, 1].tolist()
 
 
 def percentuale_sarcasmo(testo):
     """Restituisce la probabilità che il testo sia sarcastico, da 0 a 100."""
-    pipeline = carica_modello()["pipeline"]
-    # predict_proba restituisce [prob. non sarcastico, prob. sarcastico]
-    prob = pipeline.predict_proba([pulisci_testo(testo)])[0][1]
-    return round(prob * 100, 1)
+    return round(_probabilita([testo])[0] * 100, 1)
 
 
-def _parola_utile(ngramma):
-    """Scarta punteggiatura, pezzi di parola e parole troppo comuni."""
-    parti = ngramma.split()
-    # "c '" o "!" non hanno senso mostrati all'utente
-    if any(not p.isalpha() for p in parti):
-        return False
-    # "è la", "dei", "alle"... se sono tutte stopword non ci interessa
-    if all(p in STOPWORDS for p in parti):
-        return False
-    return True
-
-
-def parole_spia(frase, quante=NUM_PAROLE_SPIA):
+def parole_spia(frase, partenza=None, quante=NUM_PAROLE_SPIA):
     """Trova le parole che hanno spinto di più il modello verso il sarcasmo.
 
-    Con la regressione logistica è abbastanza semplice: ogni parola ha un
-    peso (positivo = fa pensare al sarcasmo, negativo = al contrario).
-    Moltiplichiamo il peso per il valore TF-IDF che la parola ha in questa
-    frase e teniamo quelle con il contributo positivo più alto.
+    Con BERT non c'è un "peso" per ogni parola come nei modelli più semplici,
+    quindi facciamo così: togliamo una parola alla volta e guardiamo quanto
+    scende la percentuale. Più scende, più quella parola contava.
     """
-    pipeline = carica_modello()["pipeline"]
-    tfidf = pipeline.named_steps["tfidf"]
-    logreg = pipeline.named_steps["logreg"]
+    parole = frase.split()
+    # puliamo la punteggiatura attaccata ("davvero!" -> "davvero")
+    candidate = []
+    for i, p in enumerate(parole):
+        pulita = p.strip(".,;:!?\"'()«»…").lower()
+        if pulita.isalpha() and pulita not in STOPWORDS and pulita not in [c[1] for c in candidate]:
+            candidate.append((i, pulita))
+    if not candidate:
+        return []
 
-    vettore = tfidf.transform([pulisci_testo(frase)])
-    nomi = tfidf.get_feature_names_out()
-    pesi = logreg.coef_[0]
+    if partenza is None:
+        partenza = _probabilita([frase])[0]
 
-    contributi = []
-    # nonzero() ci dà solo le colonne delle parole presenti nella frase
-    for i in vettore.nonzero()[1]:
-        contributo = vettore[0, i] * pesi[i]
-        if contributo > 0 and _parola_utile(nomi[i]):
-            contributi.append((nomi[i], contributo))
+    # una frase per ogni parola tolta, e le mandiamo al modello tutte insieme
+    varianti = [" ".join(parole[:i] + parole[i + 1:]) for i, _ in candidate]
+    nuove = _probabilita(varianti)
 
-    contributi.sort(key=lambda c: c[1], reverse=True)
+    cali = [(parola, partenza - p) for (_, parola), p in zip(candidate, nuove)]
+    cali = [c for c in cali if c[1] > 0]
+    cali.sort(key=lambda c: c[1], reverse=True)
+    return [parola for parola, _ in cali[:quante]]
 
-    # evitiamo doppioni tipo "come" e "come no": se una parola è gia
-    # dentro una spia scelta prima, la saltiamo
-    scelte, gia_usate = [], set()
-    for ngramma, _ in contributi:
-        parti = set(ngramma.split())
-        if parti & gia_usate:
-            continue
-        scelte.append(ngramma)
-        gia_usate |= parti
-        if len(scelte) == quante:
-            break
-    return scelte
+
+def analizza_frasi(frasi):
+    """Percentuale per tante frasi in un colpo solo (serve per i PDF)."""
+    risultati = []
+    # a gruppi di 16, così anche un PDF lungo non riempie la memoria
+    for inizio in range(0, len(frasi), 16):
+        gruppo = frasi[inizio:inizio + 16]
+        for frase, prob in zip(gruppo, _probabilita(gruppo)):
+            percentuale = round(prob * 100, 1)
+            sarcastica = percentuale >= SOGLIA
+            risultati.append({
+                "frase": frase,
+                "percentuale": percentuale,
+                "sarcastica": sarcastica,
+                # le parole spia costano un po' di calcoli: solo per le sarcastiche
+                "parole_spia": parole_spia(frase, prob) if sarcastica else [],
+            })
+    return risultati
 
 
 def analizza_frase(frase, contesto=None):
@@ -113,11 +134,14 @@ def analizza_frase(frase, contesto=None):
     testo = frase
     if USA_CONTESTO and contesto:
         testo = contesto + " " + frase
-    percentuale = percentuale_sarcasmo(testo)
+    prob = _probabilita([testo])[0]
+    percentuale = round(prob * 100, 1)
+    sarcastica = percentuale >= SOGLIA
     return {
         "frase": frase,
         "percentuale": percentuale,
-        "sarcastica": percentuale >= soglia(),
+        "sarcastica": sarcastica,
         # le parole spia le cerchiamo solo nella frase, non nel contesto
-        "parole_spia": parole_spia(frase),
+        # (se non c'è contesto la probabilità di partenza ce l'abbiamo già)
+        "parole_spia": parole_spia(frase, prob if testo == frase else None) if sarcastica else [],
     }

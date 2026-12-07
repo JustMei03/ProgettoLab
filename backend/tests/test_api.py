@@ -12,6 +12,15 @@ def test_health():
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
+    assert r.json()["soglia"] == 77.0
+
+
+@serve_modello
+def test_frase_sarcastica_e_neutra():
+    from modello.calculator import percentuale_sarcasmo
+    sarcastica = percentuale_sarcasmo("Bravissimi, complimenti davvero per l'ennesimo ritardo del treno!")
+    neutra = percentuale_sarcasmo("Il treno per Milano parte alle otto dal binario tre.")
+    assert sarcastica > neutra
 
 
 @serve_modello
@@ -35,7 +44,7 @@ def test_chat_messaggio_vuoto():
 def test_chat_parole_spia_pulite():
     r = client.post("/api/chat", json={"message": "Bravissimi, complimenti davvero per il ritardo!"})
     for parola in r.json()["parole_spia"]:
-        # niente punteggiatura o pezzi tipo "c '"
+        # niente punteggiatura attaccata, solo parole
         assert all(p.isalpha() for p in parola.split())
 
 

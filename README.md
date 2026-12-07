@@ -1,9 +1,12 @@
 # Rilevatore di sarcasmo
 
 Frontend in HTML e JavaScript puro collegato a un backend Python/FastAPI.
-Il backend usa un modello TF-IDF + regressione logistica addestrato su
-IronITA 2018 per dire se una frase è sarcastica. Può analizzare un messaggio
-della chat oppure un PDF intero, frase per frase.
+Il backend usa un modello BERT italiano già pronto,
+[aequa-tech/irony-it](https://huggingface.co/aequa-tech/irony-it) (AlBERTo
+specializzato sull'ironia, licenza Apache 2.0), per dire se una frase è
+sarcastica. Non addestriamo niente: il modello si scarica da Hugging Face e si
+usa così com'è. Può analizzare un messaggio della chat oppure un PDF intero,
+frase per frase.
 
 ## Struttura
 
@@ -11,8 +14,7 @@ della chat oppure un PDF intero, frase per frase.
 ProgettoLab/
 ├── backend/
 │   ├── main.py              # crea l'app e collega le API e il frontend
-│   ├── config.py            # percorsi, soglia di default, limiti
-│   ├── addestra.py          # lancia l'addestramento del modello
+│   ├── config.py            # nome del modello, soglia, limiti
 │   ├── api/
 │   │   ├── schemi.py        # formato di richieste e risposte
 │   │   ├── dipendenze.py    # controllo "modello pronto" comune agli endpoint
@@ -20,20 +22,16 @@ ProgettoLab/
 │   │   ├── chat.py          # POST /api/chat
 │   │   └── pdf.py           # POST /api/pdf
 │   ├── modello/
-│   │   ├── pulizia.py       # pulizia del testo (uguale per training e uso)
-│   │   ├── dataset.py       # lettura di IronITA
-│   │   ├── train.py         # addestramento, scelta della soglia, salvataggio
-│   │   └── calculator.py    # percentuale di sarcasmo e parole spia
+│   │   └── calculator.py    # carica il modello, percentuale di sarcasmo e parole spia
 │   ├── analisi/
 │   │   ├── frasi.py         # divisione del testo in frasi
 │   │   ├── pdf.py           # estrazione del testo dai PDF
 │   │   ├── pipeline.py      # testo -> frasi -> modello -> filtro soglia
 │   │   └── risposte.py      # frasi che il bot scrive in chat
 │   ├── tests/               # test con pytest
-│   ├── models/              # modello addestrato (creato da addestra.py, non su git)
 │   ├── requirements.txt
 │   └── requirements-dev.txt # in più: pytest e httpx per i test
-├── data/ironita/            # dataset IronITA 2018 (train e test)
+├── data/ironita/            # dataset IronITA 2018, per riferimento
 └── frontend/
     ├── index.html           # pagina
     ├── api.js               # collegamento con il backend (fetch)
@@ -44,16 +42,19 @@ ProgettoLab/
 
 Apri un terminale dalla cartella `ProgettoLab`.
 
-Nel terminale, crea e attiva un ambiente Python, installa le dipendenze,
-addestra il modello e avvia il backend:
+Nel terminale, crea e attiva un ambiente Python, installa le dipendenze e
+avvia il backend:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r backend/requirements.txt
-python backend/addestra.py
 python -m uvicorn main:app --reload --app-dir backend --port 8000
 ```
+
+La prima riga di `pip` installa PyTorch nella versione solo CPU, molto più
+leggera di quella con la scheda video (che qui non serve).
 
 Su Windows, attiva l'ambiente con:
 
@@ -61,9 +62,10 @@ Su Windows, attiva l'ambiente con:
 .venv\Scripts\Activate.ps1
 ```
 
-`addestra.py` va lanciato una volta sola (il modello non è su git), poi solo
-se cambiate il dataset o i parametri. Stampa le metriche sul test di IronITA
-e sceglie da solo la soglia migliore, che salva insieme al modello.
+La prima volta che avviate il server il modello viene scaricato (circa
+750 MB, serve internet) e salvato nella cache di Hugging Face; dalle volte
+dopo si carica in pochi secondi. Finché non è pronto, `/health` risponde
+`"modello": "in caricamento"` e la chat risponde con un errore 503.
 
 Lascia il backend in esecuzione e apri http://localhost:8000 nel browser.
 La stessa app serve sia la pagina sia l'API; per controllare il backend,
@@ -77,11 +79,11 @@ pip install -r backend/requirements-dev.txt
 python -m pytest backend/tests
 ```
 
-I test che usano il modello vengono saltati se non è stato addestrato.
+I test che usano il modello vengono saltati se non è ancora stato scaricato.
 
 ## Connessione frontend ↔ backend
 
-- `GET /health` → `{"status": "ok", "modello": "pronto" | "non addestrato", "soglia": 60.0}`
+- `GET /health` → `{"status": "ok", "modello": "pronto" | "in caricamento" | "errore", "soglia": 77.0}`
 - `POST /api/chat` con `{"message": "...", "context": "..." | null}`
   → `{"response": "...", "sarcastico": true | false, "probabilita": 0.0-1.0, "parole_spia": ["..."]}`
 - `POST /api/pdf` con un file PDF (form-data, campo `file`)
@@ -94,8 +96,12 @@ In `frontend/api.js` ci sono già le funzioni `statoBackend()`,
 usa solo se in `config.py` mettete `USA_CONTESTO = True`.
 
 Errori: 400 file non PDF, 413 PDF troppo grande, 422 PDF illeggibile o
-messaggio troppo lungo, 503 modello non addestrato. Il motivo è sempre nel
+messaggio troppo lungo, 503 modello ancora in caricamento (o non scaricabile). Il motivo è sempre nel
 campo `detail` della risposta.
 
 Limiti (in `config.py`): messaggi fino a 2000 caratteri, PDF fino a 10 MB e
 50 pagine. I PDF scansionati (solo immagini) non sono supportati.
+
+Il modello è allenato su tweet italiani: funziona meglio su frasi brevi e su
+temi da social (politica, attualità) che su testi lunghi o molto formali.
+La soglia (77%) è in `config.py`.

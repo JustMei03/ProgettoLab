@@ -1,5 +1,4 @@
 from analisi.frasi import dividi_in_frasi
-from modello.pulizia import pulisci_testo
 
 
 def test_divide_sulla_punteggiatura():
@@ -36,7 +35,3 @@ def test_salta_le_frasi_troppo_corte():
         "Qui comincia il racconto vero."
     ]
 
-
-def test_pulizia_link_e_menzioni():
-    pulito = pulisci_testo("Guarda   @mario https://esempio.it  che roba")
-    assert pulito == "Guarda MENZIONE URL che roba"

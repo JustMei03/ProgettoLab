@@ -2,16 +2,15 @@
 
 from fastapi import APIRouter
 
-from modello.calculator import modello_pronto, soglia
+from modello.calculator import soglia, stato_modello
 
 router = APIRouter()
 
 
 @router.get("/health")
 def health():
-    pronto = modello_pronto()
     return {
         "status": "ok",
-        "modello": "pronto" if pronto else "non addestrato",
-        "soglia": soglia() if pronto else None,
+        "modello": stato_modello(),  # "pronto", "in caricamento" o "errore"
+        "soglia": soglia(),
     }

@@ -2,6 +2,5 @@ fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart
 pypdf
-pandas
-scikit-learn
-joblib
+torch
+transformers>=4.45

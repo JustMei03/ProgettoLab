@@ -2,17 +2,13 @@
 
 from analisi.frasi import dividi_in_frasi
 from analisi.pdf import estrai_testo_pdf
-from modello.calculator import analizza_frase, soglia
+from modello.calculator import analizza_frasi, soglia
 
 
 def analizza_testo(testo):
     """Analizza ogni frase e tiene solo quelle sopra la soglia."""
     frasi = dividi_in_frasi(testo)
-    sarcastiche = []
-    for frase in frasi:
-        risultato = analizza_frase(frase)
-        if risultato["sarcastica"]:
-            sarcastiche.append(risultato)
+    sarcastiche = [r for r in analizza_frasi(frasi) if r["sarcastica"]]
 
     # le più sarcastiche per prime
     sarcastiche.sort(key=lambda r: r["percentuale"], reverse=True)

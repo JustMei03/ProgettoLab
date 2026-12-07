@@ -3,12 +3,15 @@
 Qui si crea l'app e si attaccano i vari pezzi; la logica vera sta nelle
 cartelle:
     api/      gli endpoint (cosa riceve e cosa risponde il server)
-    modello/  addestramento e uso del modello di sarcasmo
+    modello/  il modello BERT già pronto che dà la percentuale di sarcasmo
     analisi/  divisione in frasi, lettura dei PDF, risposte del bot
 
 Avvio, dalla cartella del progetto:
     python -m uvicorn main:app --reload --app-dir backend --port 8000
 """
+
+import threading
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,8 +19,25 @@ from fastapi.staticfiles import StaticFiles
 
 from api import chat, pdf, stato
 from config import FRONTEND_DIR
+from modello.calculator import carica_modello
 
-app = FastAPI(title="Rilevatore di sarcasmo")
+
+def _carica_in_sottofondo():
+    try:
+        carica_modello()
+    except Exception:
+        pass  # l'errore resta salvato e lo vede chi chiama /health o /api/chat
+
+
+@asynccontextmanager
+async def avvio(app):
+    # il modello pesa parecchio: lo carichiamo in un thread a parte, cosi il
+    # server parte subito e intanto la pagina si apre già
+    threading.Thread(target=_carica_in_sottofondo, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Rilevatore di sarcasmo", lifespan=avvio)
 
 # Permette al frontend di chiamare il backend anche se è aperto da un altro
 # server locale (es. Live Server su :5500). Con http://localhost:8000 non serve.
