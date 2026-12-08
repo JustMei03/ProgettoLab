@@ -6,7 +6,7 @@ risponde da solo con errore 422) e per la documentazione su /docs.
 
 from pydantic import BaseModel, Field
 
-from config import MAX_CARATTERI_MESSAGGIO
+from config import MAX_CARATTERI_MESSAGGIO, MAX_CARATTERI_TESTO
 
 
 class ChatRequest(BaseModel):
@@ -29,8 +29,16 @@ class RisultatoFrase(BaseModel):
     parole_spia: list[str]
 
 
-class PdfResponse(BaseModel):
-    nome_file: str
+class TestoRequest(BaseModel):
+    testo: str = Field(..., max_length=MAX_CARATTERI_TESTO)
+
+
+class TestoResponse(BaseModel):
     frasi_totali: int
     frasi_sarcastiche: list[RisultatoFrase]
     soglia: float
+
+
+class PdfResponse(TestoResponse):
+    # uguale all'analisi del testo, in più il nome del file
+    nome_file: str

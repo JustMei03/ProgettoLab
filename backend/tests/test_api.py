@@ -48,6 +48,35 @@ def test_chat_parole_spia_pulite():
         assert all(p.isalpha() for p in parola.split())
 
 
+@serve_modello
+def test_testo_lungo():
+    testo = ("Bravissimi, complimenti davvero per l'ennesimo ritardo del treno! "
+             "Il treno per Milano parte alle otto dal binario tre. Ok.")
+    r = client.post("/api/testo", json={"testo": testo})
+    assert r.status_code == 200
+    dati = r.json()
+    assert dati["frasi_totali"] == 2  # "Ok." è troppo corta e viene saltata
+    assert [f["frase"] for f in dati["frasi_sarcastiche"]] == [
+        "Bravissimi, complimenti davvero per l'ennesimo ritardo del treno!"
+    ]
+
+
+@serve_modello
+def test_testo_vuoto():
+    r = client.post("/api/testo", json={"testo": ""})
+    assert r.status_code == 200
+    assert r.json()["frasi_totali"] == 0
+
+
+def test_modello_non_pronto(monkeypatch):
+    # finché il modello si carica, gli endpoint rispondono 503 e non si bloccano
+    import api.dipendenze
+    monkeypatch.setattr(api.dipendenze, "stato_modello", lambda: "in caricamento")
+    r = client.post("/api/chat", json={"message": "ciao a tutti quanti"})
+    assert r.status_code == 503
+    assert "caricando" in r.json()["detail"]
+
+
 def test_chat_messaggio_troppo_lungo():
     r = client.post("/api/chat", json={"message": "a" * 5000})
     assert r.status_code == 422

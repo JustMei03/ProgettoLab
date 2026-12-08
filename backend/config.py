@@ -41,5 +41,6 @@ USA_CONTESTO = False
 
 # --- Limiti, per non far bloccare il server con input enormi ---
 MAX_CARATTERI_MESSAGGIO = 2000
+MAX_CARATTERI_TESTO = 50000   # testo lungo incollato in /api/testo (~25 pagine)
 MAX_MB_PDF = 10
 MAX_PAGINE_PDF = 50

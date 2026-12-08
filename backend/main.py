@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from api import chat, pdf, stato
+from api import chat, pdf, stato, testo
 from config import FRONTEND_DIR
 from modello.calculator import carica_modello
 
@@ -51,6 +51,7 @@ app.add_middleware(
 app.include_router(stato.router)
 app.include_router(chat.router)
 app.include_router(pdf.router)
+app.include_router(testo.router)
 
 # va montato per ultimo: "/" prende tutto quello che non è un endpoint sopra
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

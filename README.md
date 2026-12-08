@@ -20,6 +20,7 @@ ProgettoLab/
 │   │   ├── dipendenze.py    # controllo "modello pronto" comune agli endpoint
 │   │   ├── stato.py         # GET /health
 │   │   ├── chat.py          # POST /api/chat
+│   │   ├── testo.py         # POST /api/testo
 │   │   └── pdf.py           # POST /api/pdf
 │   ├── modello/
 │   │   ├── scarica.py       # scarica il modello in modello_bert/ (la prima volta)
@@ -95,11 +96,13 @@ I test che usano il modello vengono saltati se non è ancora stato scaricato.
 - `GET /health` → `{"status": "ok", "modello": "pronto" | "in caricamento" | "errore", "soglia": 77.0}`
 - `POST /api/chat` con `{"message": "...", "context": "..." | null}`
   → `{"response": "...", "sarcastico": true | false, "probabilita": 0.0-1.0, "parole_spia": ["..."]}`
+- `POST /api/testo` con `{"testo": "..."}` (testo lungo incollato)
+  → `{"frasi_totali", "frasi_sarcastiche": [...], "soglia"}`, come il PDF
 - `POST /api/pdf` con un file PDF (form-data, campo `file`)
   → `{"nome_file", "frasi_totali", "frasi_sarcastiche": [{"frase", "percentuale", "sarcastica", "parole_spia"}], "soglia"}`
 
 In `frontend/api.js` ci sono già le funzioni `statoBackend()`,
-`inviaMessaggio()` e `inviaPdf()`.
+`inviaMessaggio()`, `analizzaTesto()` e `inviaPdf()`.
 
 `context` è il messaggio a cui l'utente risponde (facoltativo). Il backend lo
 usa solo se in `config.py` mettete `USA_CONTESTO = True`.
@@ -108,7 +111,8 @@ Errori: 400 file non PDF, 413 PDF troppo grande, 422 PDF illeggibile o
 messaggio troppo lungo, 503 modello ancora in caricamento (o non scaricabile). Il motivo è sempre nel
 campo `detail` della risposta.
 
-Limiti (in `config.py`): messaggi fino a 2000 caratteri, PDF fino a 10 MB e
+Limiti (in `config.py`): messaggi fino a 2000 caratteri, testi
+incollati fino a 50000, PDF fino a 10 MB e
 50 pagine. I PDF scansionati (solo immagini) non sono supportati.
 
 Il modello è allenato su tweet italiani: funziona meglio su frasi brevi e su

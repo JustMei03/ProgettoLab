@@ -30,6 +30,16 @@ export function inviaMessaggio(message, context = null) {
   });
 }
 
+// POST /api/testo → { frasi_totali, frasi_sarcastiche: [...], soglia }
+// per un testo lungo incollato: lo divide in frasi come il PDF
+export function analizzaTesto(testo) {
+  return chiama("/api/testo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ testo }),
+  });
+}
+
 // POST /api/pdf → { nome_file, frasi_totali, frasi_sarcastiche: [...], soglia }
 // file = l'oggetto File preso da un <input type="file">
 export function inviaPdf(file) {
