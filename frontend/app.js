@@ -1,37 +1,37 @@
-import { inviaMessaggio } from "./api.js";
+document.getElementById("analyzeBtn").addEventListener("click", async () => {
+    const text = document.getElementById("textInput").value.trim();
+    const statusDiv = document.getElementById("status");
+    const resultsDiv = document.getElementById("results");
 
-const chat = document.querySelector("#chat");
-const form = document.querySelector("#composer");
-const input = document.querySelector("#message");
-const sendButton = document.querySelector("#send");
+    if (!text) {
+        statusDiv.textContent = "Inserisci prima un testo da analizzare.";
+        return;
+    }
 
-const PREFISSI = { user: "Tu", assistant: "Bot", error: "Errore" };
+    statusDiv.textContent = "Analisi in corso...";
+    resultsDiv.innerHTML = "";
 
-function addMessage(role, text) {
-  document.querySelector("#empty-state")?.remove();
-  const message = document.createElement("p");
-  message.className = `message ${role}`;
-  message.textContent = `${PREFISSI[role]}: ${text}`;
-  chat.append(message);
-  message.scrollIntoView({ block: "nearest" });
-}
+    try {
+        const data = await analyzeTextAPI(text);
+        statusDiv.textContent = "";
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const message = input.value.trim();
-  if (!message || sendButton.disabled) return;
+        const percentuale = (data.probabilita * 100).toFixed(1);
+        const card = document.createElement("div");
+        card.className = `card ${data.sarcastico ? "sarcastico" : "normale"}`;
 
-  addMessage("user", message);
-  input.value = "";
-  sendButton.disabled = true;
+        const triggers = data.parole_spia && data.parole_spia.length > 0
+            ? `<br><small>Parole spia: <b>${data.parole_spia.join(", ")}</b></small>`
+            : "";
 
-  try {
-    const data = await inviaMessaggio(message);
-    addMessage("assistant", data.response);
-  } catch (error) {
-    addMessage("error", error instanceof Error ? error.message : "Errore imprevisto.");
-  } finally {
-    sendButton.disabled = false;
-    input.focus();
-  }
+        card.innerHTML = `
+            <div><strong>${data.response}</strong></div>
+            <div style="margin-top: 6px;">
+                Probabilità calcolata: <span class="badge">${percentuale}%</span>
+                ${triggers}
+            </div>
+        `;
+        resultsDiv.appendChild(card);
+    } catch (err) {
+        statusDiv.textContent = `Errore: ${err.message}`;
+    }
 });

@@ -1,69 +1,84 @@
-"""Carica il modello salvato in memoria, calcola la percentuale per ogni frase ed estrae le "parole spia" che hanno attivato il sarcasmo."""
+"""Carica il modello BERT addestrato e calcola la probabilità di sarcasmo per frase e per singola parola."""
 
 import os
+import torch
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
+from train import MODEL_DIR, pulisci_testo
 
-import joblib
-
-from train import MODEL_PATH, pulisci_testo
-
-# il modello lo carichiamo una volta sola e poi lo teniamo qui,
-# altrimenti a ogni messaggio dovremmo rileggere il file da disco
-_modello = None
+_tokenizer = None
+_model = None
+_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def carica_modello():
-    global _modello
-    if _modello is None:
-        if not os.path.exists(MODEL_PATH):
-            raise FileNotFoundError(
-                "Modello non trovato. Prima addestralo con: python backend/train.py"
-            )
-        _modello = joblib.load(MODEL_PATH)
-    return _modello
+    """Carica BERT e il tokenizer in memoria una sola volta."""
+    global _tokenizer, _model
+    if _model is not None and _tokenizer is not None:
+        return _tokenizer, _model
+
+    if not os.path.exists(MODEL_DIR):
+        raise FileNotFoundError(
+            "Modello BERT non trovato. Prima addestralo con: python backend/train.py"
+        )
+
+    _tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
+    _model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR)
+    _model.to(_device)
+    _model.eval()
+    return _tokenizer, _model
 
 
-def percentuale_sarcasmo(frase):
-    """Restituisce la probabilità che la frase sia sarcastica, da 0 a 100."""
-    modello = carica_modello()
-    # predict_proba restituisce [prob. non sarcastico, prob. sarcastico]
-    prob = modello.predict_proba([pulisci_testo(frase)])[0][1]
-    return round(prob * 100, 1)
+def _probabilita_sarcasmo(frasi: list[str]) -> list[float]:
+    """Restituisce la probabilità (0-100) che ciascuna frase sia sarcastica."""
+    tokenizer, model = carica_modello()
+    inputs = tokenizer(
+        frasi,
+        return_tensors="pt",
+        padding=True,
+        truncation=True,
+        max_length=128,
+    ).to(_device)
+
+    with torch.no_grad():
+        logits = model(**inputs).logits
+        probs = torch.softmax(logits, dim=-1)[:, 1]  # Colonna 1 = classe "sarcastico"
+
+    return (probs * 100).tolist()
 
 
-def parole_spia(frase, quante=3):
-    """Trova le parole che hanno spinto di più il modello verso il sarcasmo.
+def analizza_frase(testo: str) -> dict:
+    """Analizza l'intera frase e misura il contributo di ogni singola parola via [MASK]."""
+    tokenizer, _ = carica_modello()
+    testo_pulito = pulisci_testo(testo)
+    parole = testo_pulito.split()
 
-    Con la regressione logistica è abbastanza semplice: ogni parola ha un
-    peso (positivo = fa pensare al sarcasmo, negativo = al contrario).
-    Moltiplichiamo il peso per il valore TF-IDF che la parola ha in questa
-    frase e teniamo quelle con il contributo positivo più alto.
-    """
-    modello = carica_modello()
-    tfidf = modello.named_steps["tfidf"]
-    logreg = modello.named_steps["logreg"]
+    if not parole:
+        return {"percentuale": 0.0, "parole_spia": [], "dettaglio_parole": []}
 
-    vettore = tfidf.transform([pulisci_testo(frase)])
-    nomi = tfidf.get_feature_names_out()
-    pesi = logreg.coef_[0]
+    # 1. Calcola la probabilità della frase intera + tutte le varianti con una parola nascosta
+    frasi_da_valutare = [testo_pulito]
+    for i in range(len(parole)):
+        frase_mascherata = parole[:i] + [tokenizer.mask_token] + parole[i + 1 :]
+        frasi_da_valutare.append(" ".join(frase_mascherata))
 
-    contributi = []
-    # nonzero() ci dà solo le colonne delle parole presenti nella frase
-    for i in vettore.nonzero()[1]:
-        contributo = vettore[0, i] * pesi[i]
-        if contributo > 0:
-            contributi.append((nomi[i], contributo))
+    probabilita = _probabilita_sarcasmo(frasi_da_valutare)
+    prob_base = probabilita[0]
 
-    contributi.sort(key=lambda c: c[1], reverse=True)
+    # 2. Confronta: se togliendo una parola il sarcasmo cala, quella parola è determinante
+    dettaglio_parole = []
+    parole_spia = []
 
-    # TODO: togliere i token inutili tipo "URL", "MENZIONE" o la sola punteggiatura
-    # TODO: se compaiono sia "come" che "come no" tenere solo il bigramma
-    return [parola for parola, _ in contributi[:quante]]
+    for parola, prob_senza in zip(parole, probabilita[1:]):
+        impatto = round(prob_base - prob_senza, 1)
+        dettaglio_parole.append({
+            "parola": parola,
+            "impatto_percentuale": impatto,  # Positivo = aumenta il sarcasmo
+        })
+        if impatto >= 5.0:  # La parola alza la probabilità di almeno il 5%
+            parole_spia.append(f"{parola} (+{impatto}%)")
 
-
-def analizza_frase(frase):
-    """Mette insieme percentuale e parole spia di una frase."""
     return {
-        "frase": frase,
-        "percentuale": percentuale_sarcasmo(frase),
-        "parole_spia": parole_spia(frase),
+        "percentuale": round(prob_base, 2),
+        "parole_spia": parole_spia,
+        "dettaglio_parole": dettaglio_parole,
     }
