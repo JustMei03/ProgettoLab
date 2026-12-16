@@ -1,22 +1,177 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="it">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Rilevatore di sarcasmo</title>
-  </head>
-  <body>
-    <h1>Rilevatore di sarcasmo</h1>
 
-    <div id="chat">
-      <p id="empty-state">Scrivi un messaggio per iniziare.</p>
-    </div>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <form id="composer">
-      <input id="message" placeholder="Scrivi un messaggio…" autocomplete="off" />
-      <button id="send" type="submit">Invia</button>
-    </form>
+    <title>Sarcasm Detector</title>
+  
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  
+    <header class="header">
+        <div class="logo">
+            <span class="logo-icon">😏</span>
+            <h1>Sarcasm Detector</h1>
+        </div>
+
+        <p>Scopri cosa si nasconde davvero dietro le parole!</p>
+    </header>
+
+    <main class="container">
+
+        <section class="welcome">
+            <h2>Benvenuto nel Sarcasm Detector!</h2>
+
+            <p>
+                A volte le parole non significano quello che sembrano.
+                Inserisci un messaggio, un testo o un PDF e lascia
+                che la nostra intelligenza artificiale analizzi
+                il possibile sarcasmo.
+            </p>
+        </section>
+      
+        <nav class="mode-selector" aria-label="Modalità di analisi">
+
+            <button
+                type="button"
+                class="mode-button active"
+                data-mode="chat"
+                aria-selected="true">
+                Chat
+            </button>
+
+            <button
+                type="button"
+                class="mode-button"
+                data-mode="text"
+                aria-selected="false">
+                Analizza testo
+            </button>
+
+            <button
+                type="button"
+                class="mode-button"
+                data-mode="pdf"
+                aria-selected="false">
+                Analizza PDF
+            </button>
+
+        </nav>
+      
+        <section id="chat-section" class="analysis-section">
+
+            <div class="section-heading">
+                <h2>Chat con il Sarcasm Detector</h2>
+
+                <p>
+                    Scrivi una frase e scopri se potrebbe essere sarcastica.
+                </p>
+            </div>
+            <div
+                id="chat"
+                class="chat-container"
+                aria-live="polite">
+              
+                <p id="empty-state"></p>
+
+            </div>
+
+            <form id="composer" class="message-form">
+
+                <input
+                    type="text"
+                    id="message"
+                    placeholder="Ciao! Scrivimi qualcosa e proverò a capire se c'è del sarcasmo..."
+                    autocomplete="off"
+                    required
+                >
+
+                <button type="submit" id="send">
+                    Invia
+                </button>
+
+            </form>
+
+        </section>
+      
+        <section
+            id="text-section"
+            class="analysis-section"
+            hidden>
+
+            <div class="section-heading">
+
+                <h2>Analizza un testo</h2>
+
+                <p>
+                    Incolla un testo e analizzeremo le singole frasi
+                    alla ricerca di sarcasmo.
+                </p>
+            </div>
+          
+            <form id="text-form">
+                <label for="text-input">
+                    Inserisci il tuo testo:
+                </label>
+                <textarea
+                    id="text-input"
+                    placeholder="Incolla qui il testo da analizzare..."
+                    rows="8"
+                    required
+                ></textarea>
+                <button type="submit" id="analyze-text">
+                    Analizza testo
+                </button>
+            </form>
+            <div
+                id="text-results"
+                class="results-container"
+                aria-live="polite">
+            </div>
+        </section>
+        <section
+            id="pdf-section"
+            class="analysis-section"
+            hidden>
+            <div class="section-heading">
+                <h2>Analizza un PDF</h2>
+                <p>
+                    Carica un documento PDF e individueremo
+                    le frasi che potrebbero contenere sarcasmo.
+                </p>
+
+            </div>
+            <form id="pdf-form">
+
+                <label for="pdf-input">
+                    Seleziona un documento PDF:
+                </label>
+
+                <input
+                    type="file"
+                    id="pdf-input"
+                    accept=".pdf,application/pdf"
+                    required
+                >
+                <button type="submit" id="analyze-pdf">
+                    Analizza PDF
+                </button>
+
+            </form>
+            <div
+                id="pdf-results"
+                class="results-container"
+                aria-live="polite">
+            </div>
+
+        </section>
+
+    </main>
 
     <script type="module" src="app.js"></script>
-  </body>
+</body>
 </html>
