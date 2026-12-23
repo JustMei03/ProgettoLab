@@ -8,6 +8,9 @@ sarcastica. Non addestriamo niente: il modello si scarica da Hugging Face e si
 usa così com'è. Può analizzare un messaggio della chat oppure un PDF intero,
 frase per frase.
 
+Progetto per il corso di Laboratorio di interfacce linguistiche, di Stefan,
+Elisa Beltrame e Ayesha.
+
 ## Struttura
 
 ```text
@@ -36,9 +39,10 @@ ProgettoLab/
 │   └── requirements-dev.txt # in più: pytest e httpx per i test
 ├── data/ironita/            # dataset IronITA 2018, per riferimento
 └── frontend/
-    ├── index.html           # pagina
+    ├── index.html           # pagina con le tre schede: chat, testo, PDF
+    ├── style.css            # grafica
     ├── api.js               # collegamento con il backend (fetch)
-    └── app.js               # gestione della chat
+    └── app.js               # schede, chat e risultati di testo e PDF
 ```
 
 ## Avvio
@@ -101,8 +105,9 @@ I test che usano il modello vengono saltati se non è ancora stato scaricato.
 - `POST /api/pdf` con un file PDF (form-data, campo `file`)
   → `{"nome_file", "frasi_totali", "frasi_sarcastiche": [{"frase", "percentuale", "sarcastica", "parole_spia"}], "soglia"}`
 
-In `frontend/api.js` ci sono già le funzioni `statoBackend()`,
-`inviaMessaggio()`, `analizzaTesto()` e `inviaPdf()`.
+Le chiamate partono tutte da `frontend/api.js` (`statoBackend()`,
+`inviaMessaggio()`, `analizzaTesto()` e `inviaPdf()`); `app.js` le usa per le
+tre schede della pagina.
 
 `context` è il messaggio a cui l'utente risponde (facoltativo). Il backend lo
 usa solo se in `config.py` mettete `USA_CONTESTO = True`.
@@ -115,6 +120,20 @@ Limiti (in `config.py`): messaggi fino a 2000 caratteri, testi
 incollati fino a 50000, PDF fino a 10 MB e
 50 pagine. I PDF scansionati (solo immagini) non sono supportati.
 
-Il modello è allenato su tweet italiani: funziona meglio su frasi brevi e su
-temi da social (politica, attualità) che su testi lunghi o molto formali.
-La soglia (77%) è in `config.py`.
+## Risultati e limiti del modello
+
+Misurati sul test ufficiale di IronITA 2018 (872 tweet):
+
+| Compito | Soglia | F1 macro |
+|---|---|---|
+| Ironia (quello per cui è nato il modello) | 50% | 0.79 |
+| Sarcasmo (quello che facciamo noi) | 77% | 0.68 |
+
+- Il modello riconosce l'ironia in generale. Per avvicinarci al sarcasmo
+  teniamo solo i casi più netti, alzando la soglia al 77% (in `config.py`).
+- La soglia è stata scelta guardando questo stesso test, quindi lo 0.68 è un
+  po' ottimistico rispetto a frasi nuove.
+- È allenato su tweet italiani: va meglio su frasi brevi e temi da social
+  (politica, attualità) che su testi lunghi o formali.
+- Sbaglia spesso sul sarcasmo quotidiano. Per esempio «Che bello, piove proprio
+  il giorno della gita. Adoro.» prende solo il 18%.

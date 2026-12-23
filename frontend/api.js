@@ -9,14 +9,20 @@ async function chiama(percorso, opzioni = {}) {
   const dati = await risposta.json().catch(() => ({}));
   if (!risposta.ok) {
     // il backend mette il motivo dell'errore in "detail"
-    // (per gli errori 422 di FastAPI è una lista, prendiamo il primo)
-    const dettaglio = Array.isArray(dati.detail) ? dati.detail[0]?.msg : dati.detail;
+    // (per gli errori 422 di FastAPI è una lista in inglese, prendiamo il primo)
+    let dettaglio = dati.detail;
+    if (Array.isArray(dettaglio)) {
+      const primo = dettaglio[0];
+      dettaglio = primo?.type === "string_too_long"
+        ? `Testo troppo lungo: massimo ${primo.ctx.max_length} caratteri.`
+        : primo?.msg;
+    }
     throw new Error(dettaglio || `Errore del backend (${risposta.status})`);
   }
   return dati;
 }
 
-// GET /health → { status: "ok", modello: "pronto" | "non addestrato", soglia }
+// GET /health → { status: "ok", modello: "pronto" | "in caricamento" | "errore", soglia }
 export function statoBackend() {
   return chiama("/health");
 }
