@@ -1,132 +1,330 @@
 import { inviaMessaggio, analizzaTesto, inviaPdf } from "./api.js";
 
-// ---------- schede (chat / testo / pdf) ----------
+const feed = document.querySelector("#feed");
+const feedInner = document.querySelector("#feed-inner");
+const composer = document.querySelector("#composer");
+const messageInput = document.querySelector("#message-input");
+const pdfInput = document.querySelector("#pdf-input");
+const attachLabel = document.querySelector("#attach-label");
+const attachmentPreview = document.querySelector("#attachment-preview");
+const attachmentName = document.querySelector("#attachment-name");
+const removeAttachmentBtn = document.querySelector("#remove-attachment");
+const modeIndicator = document.querySelector("#mode-indicator");
+const sendButton = document.querySelector("#send-button");
 
-const schede = document.querySelectorAll(".mode-button");
+let fileAllegato = null;
+let inCorso = false;
 
-schede.forEach((scheda) => {
-  scheda.addEventListener("click", () => {
-    // si vede solo la sezione della scheda cliccata
-    schede.forEach((altra) => {
-      const attiva = altra === scheda;
-      altra.classList.toggle("active", attiva);
-      altra.setAttribute("aria-selected", attiva);
-      document.querySelector(`#${altra.dataset.mode}-section`).hidden = !attiva;
-    });
-  });
-});
+// ---------- utilità ----------
 
-function testoErrore(error) {
-  // fetch lancia un TypeError quando il backend è spento
-  if (error instanceof TypeError) return "Il backend non risponde: controlla che sia acceso.";
-  return error instanceof Error ? error.message : "Errore imprevisto.";
-}
-
-// ---------- chat ----------
-
-const chat = document.querySelector("#chat");
-const form = document.querySelector("#composer");
-const input = document.querySelector("#message");
-const sendButton = document.querySelector("#send");
-
-const PREFISSI = { user: "Tu", bot: "Bot", error: "Errore" };
-
-function addMessage(role, text) {
-  document.querySelector("#empty-state")?.remove();
-  const message = document.createElement("p");
-  message.className = `message ${role}-message`;
-  message.textContent = `${PREFISSI[role]}: ${text}`;
-  chat.append(message);
-  chat.scrollTop = chat.scrollHeight;
-}
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const message = input.value.trim();
-  if (!message || sendButton.disabled) return;
-
-  addMessage("user", message);
-  input.value = "";
-  sendButton.disabled = true;
-
-  try {
-    const data = await inviaMessaggio(message);
-    addMessage("bot", data.response);
-  } catch (error) {
-    addMessage("error", testoErrore(error));
-  } finally {
-    sendButton.disabled = false;
-    input.focus();
-  }
-});
-
-// ---------- analisi di testo e pdf ----------
-
-// crea un elemento con dentro del testo (textContent, così l'HTML
-// eventualmente presente nel testo dell'utente non viene eseguito)
-function crea(tag, testo, classe = "") {
+// Crea un elemento assegnando il testo con textContent (evita HTML malevolo)
+function crea(tag, testo = "", classe = "") {
   const elemento = document.createElement(tag);
-  elemento.textContent = testo;
-  elemento.className = classe;
+  if (testo) elemento.textContent = testo;
+  if (classe) elemento.className = classe;
   return elemento;
 }
 
-function mostraRisultati(contenitore, dati) {
-  const trovate = dati.frasi_sarcastiche;
-  contenitore.replaceChildren(
-    crea("p", `Frasi analizzate: ${dati.frasi_totali}, sarcastiche: ${trovate.length}.`)
+function testoErrore(error) {
+  if (error instanceof TypeError) {
+    return "Il backend non risponde: controlla che sia acceso.";
+  }
+  return error instanceof Error ? error.message : "Errore imprevisto.";
+}
+
+function scrollaInFondo() {
+  feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+}
+
+function rimuoviWelcome() {
+  document.querySelector("#empty-state")?.remove();
+}
+
+// ---------- classificazione e rilevamento automatico ----------
+
+function eTestoMultiFrase(testo) {
+  const pulito = testo.trim();
+  if (!pulito) return false;
+
+  // Più righe non vuote -> analizza come testo completo
+  const righe = pulito.split(/\r?\n/).filter((riga) => riga.trim().length > 0);
+  if (righe.length > 1) return true;
+
+  // Evita falsi positivi con abbreviazioni italiane, puntini di sospensione e numeri decimali
+  const normalizzato = pulito
+    .replace(/\b(sig\.ra|p\.es|c\.a)\b\.?/gi, (m) => m.replace(/\./g, ""))
+    .replace(/\b(es|ecc|dott|dr|sig|prof|ing|avv|pag|fig|n|vol|cap|art|tel|ca)\./gi, "$1")
+    .replace(/\.{2,}/g, "…")
+    .replace(/(\d)\.(\d)/g, "$1,$2");
+
+  const frasi = normalizzato
+    .split(/[.!?]+["'»”)]*(?:\s+|$)/)
+    .map((f) => f.trim())
+    .filter((f) => f.length > 0);
+
+  return frasi.length > 1;
+}
+
+function ottieniLivelloSarcasmo(percentuale) {
+  if (percentuale >= 90) {
+    return { etichetta: "Molto sarcastico", classe: "level-very-high" };
+  }
+  return { etichetta: "Sarcastico", classe: "level-high" };
+}
+
+// ---------- creazione riquadro risultato ----------
+
+function creaCardRisultato({ frase, percentuale, parole_spia = [] }) {
+  const valoreNumerico = Number(percentuale);
+  const percArrotondata = Number.isFinite(valoreNumerico)
+    ? Math.max(0, Math.min(100, Math.round(valoreNumerico)))
+    : 0;
+
+  const livello = ottieniLivelloSarcasmo(percArrotondata);
+
+  const card = crea("article", "", `result-card ${livello.classe}`);
+
+  // Sopra: etichetta piccola
+  const header = crea("div", "", "result-header");
+  header.append(crea("span", livello.etichetta, "sarcasm-badge"));
+  card.append(header);
+
+  // Centro: frase a sinistra, grafico a torta + percentuale a destra
+  const body = crea("div", "", "result-body");
+  body.append(crea("p", frase, "result-phrase"));
+
+  const score = crea("div", "", "result-score");
+  const pie = crea("div", "", "pie-chart");
+  pie.style.setProperty("--percent", `${percArrotondata}%`);
+  pie.setAttribute("role", "img");
+  pie.setAttribute("aria-label", `${percArrotondata}% sarcasmo`);
+
+  score.append(pie, crea("span", `${percArrotondata}%`, "result-percentage"));
+  body.append(score);
+  card.append(body);
+
+  // Sotto: parole spia in piccolo
+  if (Array.isArray(parole_spia) && parole_spia.length > 0) {
+    const footer = crea("div", "", "result-footer");
+    footer.append(crea("span", "Parole spia:", "keywords-label"));
+    for (const parola of parole_spia) {
+      footer.append(crea("span", String(parola), "keyword-chip"));
+    }
+    card.append(footer);
+  }
+
+  return card;
+}
+
+// ---------- rendering messaggi nel feed ----------
+
+function aggiungiMessaggioUtente(testo, nomeFile = null) {
+  rimuoviWelcome();
+  const bubble = crea("div", "", "user-bubble");
+
+  if (nomeFile) {
+    bubble.append(crea("div", `📄 ${nomeFile}`, "user-file-tag"));
+  }
+  if (testo) {
+    bubble.append(crea("p", testo));
+  }
+
+  feedInner.append(bubble);
+  scrollaInFondo();
+}
+
+function aggiungiRispostaChat(fraseOriginale, dati) {
+  const gruppo = crea("div", "", "bot-group");
+
+  if (dati.response) {
+    gruppo.append(crea("p", dati.response, "bot-text"));
+  } else if (!dati.sarcastico) {
+    gruppo.append(crea("p", "Nessun sarcasmo rilevato.", "bot-text"));
+  }
+
+  if (
+    dati.sarcastico === true &&
+    dati.probabilita !== undefined &&
+    dati.probabilita !== null
+  ) {
+    // NOTA: se /api/chat restituisse probabilita in scala 0-1 (es. 0.85),
+    // cambia la riga sotto in: const percentuale = dati.probabilita * 100;
+    const percentuale = dati.probabilita;
+
+    gruppo.append(
+      creaCardRisultato({
+        frase: fraseOriginale,
+        percentuale,
+        parole_spia: dati.parole_spia || [],
+      })
+    );
+  }
+
+  feedInner.append(gruppo);
+  scrollaInFondo();
+}
+
+function aggiungiRisultatiMultipli(dati, etichettaOrigine = "") {
+  const gruppo = crea("div", "", "bot-group");
+  const trovate = Array.isArray(dati.frasi_sarcastiche)
+    ? dati.frasi_sarcastiche
+    : [];
+
+  const prefisso = etichettaOrigine ? `${etichettaOrigine} — ` : "";
+  gruppo.append(
+    crea(
+      "p",
+      `${prefisso}Frasi analizzate: ${dati.frasi_totali}, riportate: ${trovate.length}.`,
+      "results-summary"
+    )
   );
 
   if (trovate.length === 0) {
-    contenitore.append(crea("p", "Nessuna frase supera la soglia del sarcasmo."));
-    return;
-  }
-
-  for (const risultato of trovate) {
-    const card = crea("div", "", "result-card");
-    card.append(
-      crea("h3", risultato.frase),
-      crea("p", `${Math.round(risultato.percentuale)}%`, "result-percentage")
+    gruppo.append(
+      crea("p", "Nessuna frase supera la soglia del sarcasmo.", "bot-text")
     );
-    if (risultato.parole_spia.length > 0) {
-      card.append(crea("p", `Parole spia: ${risultato.parole_spia.join(", ")}`));
+  } else {
+    for (const risultato of trovate) {
+      gruppo.append(creaCardRisultato(risultato));
     }
-    contenitore.append(card);
+  }
+
+  feedInner.append(gruppo);
+  scrollaInFondo();
+}
+
+function aggiungiErrore(messaggio) {
+  feedInner.append(crea("p", `Errore: ${messaggio}`, "error-message"));
+  scrollaInFondo();
+}
+
+// ---------- stato barra di inserimento ----------
+
+function aggiornaStatoBarra() {
+  const testo = messageInput.value.trim();
+  const haTesto = testo.length > 0;
+  const haPdf = fileAllegato !== null;
+
+  sendButton.disabled = inCorso || (!haTesto && !haPdf);
+  attachLabel.classList.toggle("disabled", inCorso);
+  pdfInput.disabled = inCorso;
+
+  const modalitaTesto = eTestoMultiFrase(testo) ? "Analizza testo" : "Chat";
+  if (haPdf && haTesto) {
+    modeIndicator.textContent = `Modalità: PDF + ${modalitaTesto}`;
+  } else if (haPdf) {
+    modeIndicator.textContent = "Modalità: Analizza PDF";
+  } else {
+    modeIndicator.textContent = `Modalità: ${modalitaTesto}`;
   }
 }
 
-// testo e pdf funzionano allo stesso modo, cambia solo la chiamata al backend
-async function analizza(pulsante, contenitore, chiamata) {
-  if (pulsante.disabled) return;
-  pulsante.disabled = true;
-  contenitore.replaceChildren(crea("p", "Analisi in corso..."));
-  try {
-    mostraRisultati(contenitore, await chiamata());
-  } catch (error) {
-    contenitore.replaceChildren(crea("p", `Errore: ${testoErrore(error)}`, "error-message"));
-  } finally {
-    pulsante.disabled = false;
-  }
+function adattaAltezzaTextarea() {
+  messageInput.style.height = "auto";
+  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 180)}px`;
 }
 
-document.querySelector("#text-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const testo = document.querySelector("#text-input").value.trim();
-  const contenitore = document.querySelector("#text-results");
-  if (!testo) {
-    contenitore.replaceChildren(crea("p", "Scrivi prima un testo da analizzare."));
+function rimuoviPdf() {
+  fileAllegato = null;
+  pdfInput.value = "";
+  attachmentPreview.hidden = true;
+  attachmentName.textContent = "";
+  aggiornaStatoBarra();
+}
+
+// ---------- eventi ----------
+
+messageInput.addEventListener("input", () => {
+  adattaAltezzaTextarea();
+  aggiornaStatoBarra();
+});
+
+messageInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    if (!sendButton.disabled) {
+      composer.requestSubmit();
+    }
+  }
+});
+
+pdfInput.addEventListener("change", () => {
+  const file = pdfInput.files[0];
+  if (!file) return;
+
+  const ePdf =
+    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  if (!ePdf) {
+    rimuoviWelcome();
+    aggiungiErrore("Seleziona un file PDF valido.");
+    rimuoviPdf();
     return;
   }
-  analizza(document.querySelector("#analyze-text"), contenitore, () => analizzaTesto(testo));
+
+  fileAllegato = file;
+  attachmentName.textContent = file.name;
+  attachmentPreview.hidden = false;
+  aggiornaStatoBarra();
 });
 
-document.querySelector("#pdf-form").addEventListener("submit", (event) => {
+removeAttachmentBtn.addEventListener("click", rimuoviPdf);
+
+composer.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const file = document.querySelector("#pdf-input").files[0];
-  if (!file) return;
-  analizza(
-    document.querySelector("#analyze-pdf"),
-    document.querySelector("#pdf-results"),
-    () => inviaPdf(file)
-  );
+  if (inCorso) return;
+
+  const testo = messageInput.value.trim();
+  const pdf = fileAllegato;
+  if (!testo && !pdf) return;
+
+  aggiungiMessaggioUtente(testo, pdf ? pdf.name : null);
+
+  messageInput.value = "";
+  adattaAltezzaTextarea();
+  rimuoviPdf();
+
+  inCorso = true;
+  aggiornaStatoBarra();
+
+  const loading = crea("p", "Analisi in corso...", "loading-bubble");
+  feedInner.append(loading);
+  scrollaInFondo();
+
+  try {
+    if (pdf) {
+      const datiPdf = await inviaPdf(pdf);
+      loading.remove();
+      aggiungiRisultatiMultipli(
+        datiPdf,
+        datiPdf.nome_file ? `PDF: ${datiPdf.nome_file}` : `PDF: ${pdf.name}`
+      );
+    }
+
+    if (testo) {
+      if (!feedInner.contains(loading) && pdf) {
+        feedInner.append(loading);
+        scrollaInFondo();
+      }
+      if (eTestoMultiFrase(testo)) {
+        const datiTesto = await analizzaTesto(testo);
+        loading.remove();
+        aggiungiRisultatiMultipli(datiTesto, "Testo incollato");
+      } else {
+        const datiChat = await inviaMessaggio(testo);
+        loading.remove();
+        aggiungiRispostaChat(testo, datiChat);
+      }
+    }
+  } catch (error) {
+    loading.remove();
+    aggiungiErrore(testoErrore(error));
+  } finally {
+    loading.remove();
+    inCorso = false;
+    aggiornaStatoBarra();
+    messageInput.focus();
+  }
 });
+
+// Stato iniziale
+aggiornaStatoBarra();
