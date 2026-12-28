@@ -7,3 +7,6 @@ dist/
 .env.*
 !.env.example
 backend/modello_bert/
+allenamento/models/
+data/ironita/train_split.tsv
+data/ironita/val_split.tsv

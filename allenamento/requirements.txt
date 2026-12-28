@@ -1,0 +1,6 @@
+# servono solo per l'allenamento e per la soglia, non per avviare l'app
+torch
+transformers>=4.45
+pandas
+scikit-learn
+matplotlib

@@ -4,8 +4,9 @@ Frontend in HTML e JavaScript puro collegato a un backend Python/FastAPI.
 Il backend usa un modello BERT italiano già pronto,
 [aequa-tech/irony-it](https://huggingface.co/aequa-tech/irony-it) (AlBERTo
 specializzato sull'ironia, licenza Apache 2.0), per dire se una frase è
-sarcastica. Non addestriamo niente: il modello si scarica da Hugging Face e si
-usa così com'è. Può analizzare un messaggio della chat oppure un PDF intero,
+sarcastica. L'app usa il modello così com'è, scaricato da Hugging Face; il
+nostro esperimento di addestramento è a parte, nella cartella `allenamento/`.
+Può analizzare un messaggio della chat oppure un PDF intero,
 frase per frase.
 
 Progetto per il corso di Laboratorio di interfacce linguistiche, di Stefan,
@@ -37,12 +38,17 @@ ProgettoLab/
 │   ├── tests/               # test con pytest
 │   ├── requirements.txt
 │   └── requirements-dev.txt # in più: pytest e httpx per i test
-├── data/ironita/            # dataset IronITA 2018, per riferimento
+├── allenamento/             # non serve per avviare l'app
+│   ├── train.py             # fine-tuning di BERT sul sarcasmo
+│   ├── soglia.py            # scelta della soglia usata dall'app
+│   ├── soglia_risultati.csv # F1, precisione e recall per ogni soglia
+│   └── requirements.txt
+├── data/ironita/            # dataset IronITA 2018, usato da allenamento/
 └── frontend/
-    ├── index.html           # pagina con le tre schede: chat, testo, PDF
+    ├── index.html           # pagina: messaggi, testi lunghi e PDF
     ├── style.css            # grafica
     ├── api.js               # collegamento con il backend (fetch)
-    └── app.js               # schede, chat e risultati di testo e PDF
+    └── app.js               # invio dei messaggi e risultati
 ```
 
 ## Avvio
@@ -106,8 +112,8 @@ I test che usano il modello vengono saltati se non è ancora stato scaricato.
   → `{"nome_file", "frasi_totali", "frasi_sarcastiche": [{"frase", "percentuale", "sarcastica", "parole_spia"}], "soglia"}`
 
 Le chiamate partono tutte da `frontend/api.js` (`statoBackend()`,
-`inviaMessaggio()`, `analizzaTesto()` e `inviaPdf()`); `app.js` le usa per le
-tre schede della pagina.
+`inviaMessaggio()`, `analizzaTesto()` e `inviaPdf()`); `app.js` sceglie
+quale usare in base a quello che si scrive o si allega.
 
 `context` è il messaggio a cui l'utente risponde (facoltativo). Il backend lo
 usa solo se in `config.py` mettete `USA_CONTESTO = True`.
@@ -131,9 +137,30 @@ Misurati sul test ufficiale di IronITA 2018 (872 tweet):
 
 - Il modello riconosce l'ironia in generale. Per avvicinarci al sarcasmo
   teniamo solo i casi più netti, alzando la soglia al 77% (in `config.py`).
-- La soglia è stata scelta guardando questo stesso test, quindi lo 0.68 è un
-  po' ottimistico rispetto a frasi nuove.
+- Il 77% l'avevamo scelto guardando questo stesso test. Per controllo l'abbiamo
+  riscelta solo sulle frasi di train (`allenamento/soglia.py`): viene 76%, con
+  F1 0.683 sul test contro 0.684, quindi abbiamo lasciato 77%. Il modello però
+  ha già visto dati di IronITA quando aequa-tech l'ha addestrato.
 - È allenato su tweet italiani: va meglio su frasi brevi e temi da social
   (politica, attualità) che su testi lunghi o formali.
 - Sbaglia spesso sul sarcasmo quotidiano. Per esempio «Che bello, piove proprio
   il giorno della gita. Adoro.» prende solo il 18%.
+
+## Allenamento
+
+Questa parte è separata dall'app: serve solo se volete rifare gli esperimenti.
+
+```bash
+pip install -r allenamento/requirements.txt
+python allenamento/soglia.py
+python allenamento/train.py
+```
+
+- `soglia.py` prova le soglie dal 50% al 95% sul train di IronITA, tiene la
+  migliore e la misura una volta sul test. Su CPU ci mette qualche minuto.
+- `train.py`, scritto da Elisa, fa il fine-tuning di
+  `dbmdz/bert-base-italian-cased` sulle etichette di sarcasmo: 85% del train per
+  addestrare, 15% di validation per fermarsi al momento giusto (early stopping)
+  e il test solo alla fine. Conviene una scheda video NVIDIA. Modello, curve e
+  matrice di confusione finiscono in `allenamento/models/` (non su git).
+- Il modello che esce da `train.py` non è collegato all'app.
