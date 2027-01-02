@@ -147,9 +147,8 @@ function aggiungiRispostaChat(fraseOriginale, dati) {
     dati.probabilita !== undefined &&
     dati.probabilita !== null
   ) {
-    // NOTA: se /api/chat restituisse probabilita in scala 0-1 (es. 0.85),
-    // cambia la riga sotto in: const percentuale = dati.probabilita * 100;
-    const percentuale = dati.probabilita;
+    // il backend manda un numero da 0 a 1
+    const percentuale = dati.probabilita * 100;
 
     gruppo.append(
       creaCardRisultato({

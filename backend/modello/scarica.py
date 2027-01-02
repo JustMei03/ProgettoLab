@@ -1,7 +1,7 @@
 """Scarica il modello già pronto da Hugging Face dentro backend/modello_bert/.
 
 Lo fa da solo il server al primo avvio, ma si può anche lanciare a mano
-(per esempio a casa, prima di andare all'esame senza internet):
+(per esempio per averlo già pronto quando non c'è internet):
     python backend/modello/scarica.py
 """
 
