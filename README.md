@@ -105,6 +105,9 @@ python allenamento/train.py
 sarcasmo. È un esperimento e il sito non usa il modello che ne esce. Conviene
 lanciarlo con una scheda video NVIDIA.
 
+`calculator.py`, sempre di Elisa, carica il modello uscito da `train.py` e calcola
+percentuale e parole spia di una frase.
+
 ## Test
 
 ```bash
